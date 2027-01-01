@@ -2,27 +2,31 @@
 
 Softmax and LayerNorm on a `[4096, 1024]` f32 tensor, on a Colab Tesla T4 (CUDA 13.0), comparing:
 
-- **cuda-oxide**: hand-written Rust GPU kernels (`kernels-oxide`, `kernels-oxide-block`).
+- **cuda-oxide**: hand-written Rust GPU kernels (`kernels-oxide`, `kernels-oxide-block`), naive and block-per-row.
 - **Burn 0.21 (CUDA backend)**: a Rust ML framework (`burn-baseline`).
 - **PyTorch eager 2.14.1 (cu130)**: a Python reference (`python-baseline`).
 
-A CPU reference crate (`crates/`) checks correctness. Initial cuda-oxide checks on the T4 passed: softmax max error 1.49e-8, layernorm max error 2.38e-7.
+Every cuda-oxide kernel is checked against a CPU reference (`crates/`) and passes.
 
 ## Results (ms per iteration, lower is better)
 
 | Implementation | Softmax | LayerNorm |
 |---|---|---|
-| cuda-oxide (Rust kernels) | 0.163 | 0.153 |
+| cuda-oxide block-per-row (256 threads/row) | 0.163 | 0.153 |
 | PyTorch eager, pipelined (median) | 0.156 | 0.149 (no affine) / 0.146 (affine) |
 | PyTorch eager, per-call sync (median) | 0.167 | 0.164 (no affine) / 0.185 (affine) |
 | Burn 0.21 CUDA, pipelined (median) | 0.280 | 0.674 (affine) |
 | Burn 0.21 CUDA, per-call sync (median) | 0.384 | 0.586 (affine) |
+| cuda-oxide naive (1 thread/element) | 37.395 | 29.452 |
+
+Cuda-oxide max error vs the CPU reference: block softmax 8.38e-9, block LayerNorm 2.98e-6, naive softmax 1.40e-9, naive LayerNorm 3.58e-7.
 
 ## Findings
 
-- cuda-oxide is within about 5% of PyTorch eager (pipelined) on both ops: 0.163 vs 0.156 ms for softmax, 0.153 vs 0.149 ms for LayerNorm.
+- The block-per-row cuda-oxide kernels are within about 5% of PyTorch eager (pipelined) on both ops: 0.163 vs 0.156 ms for softmax, 0.153 vs 0.149 ms for LayerNorm.
+- They are about 229x (softmax) and 192x (LayerNorm) faster than the naive one-thread-per-element cuda-oxide kernels, which re-scan the whole row in every thread.
 - Burn 0.21 is about 1.8x slower than PyTorch on softmax and about 4.6x slower on LayerNorm (0.674 vs 0.146 ms, both with scale and shift).
-- All three are near the T4 memory-bound floor for softmax (about 0.1 ms to read and write 16 MB at roughly 300 GB/s); Burn's LayerNorm is the outlier.
+- A T4 moves roughly 300 GB/s, so reading and writing 16 MB takes about 0.1 ms. The block kernels and PyTorch sit within about 1.5x of that floor; Burn's LayerNorm is the outlier.
 
 ## Methodology
 
@@ -33,12 +37,11 @@ A CPU reference crate (`crates/`) checks correctness. Initial cuda-oxide checks 
 ## Caveats
 
 - Burn's `LayerNorm` applies a learnable scale and shift. The cuda-oxide LayerNorm does not. PyTorch is reported both ways; compare Burn to the affine row.
-- The cuda-oxide bench prints naive and block-per-row kernels. Confirm which variant the 0.163 / 0.153 figures came from before quoting them.
-- Single GPU, single session. Numbers vary a little between Colab sessions.
+- The cuda-oxide bench uses one warm-up launch and a 20-iteration average, and a single session per framework. Numbers vary a little between Colab sessions.
 
 ## Reproduce
 
-- `colab_block.ipynb`: cuda-oxide block kernels.
+- `colab_block.ipynb`: cuda-oxide naive and block kernels.
 - `colab_burn.ipynb`: Burn baseline.
 - `colab_python.ipynb`: PyTorch baseline.
 
