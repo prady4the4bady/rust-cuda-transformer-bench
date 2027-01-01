@@ -6,4 +6,4 @@ edition = "2021"
 [workspace]
 
 [dependencies]
-burn = { version = "0.22", default-features = false, features = ["std", "cuda", "fusion", "autotune"] }
+burn = { version = "0.21", features = ["cuda"] }
