@@ -1,0 +1,9 @@
+[package]
+name = "burn_baseline"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+burn = { version = "0.22", features = ["cuda"] }
