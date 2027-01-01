@@ -70,7 +70,7 @@ mod kernels {
         block = (256, 1, 1),
         requires = (x.len() >= out.len()),
     )]
-    pub fn softmax_block(x: &[f32], cols: u32, out: &mut [f32]) {
+    pub fn softmax_block(x: &[f32], cols: u32, mut out: DisjointSlice<f32>) {
         static mut SMAX: SharedArray<f32, 8> = SharedArray::UNINIT;
         static mut SSUM: SharedArray<f32, 8> = SharedArray::UNINIT;
 
@@ -128,7 +128,9 @@ mod kernels {
 
         j = tid;
         while j < c {
-            out[base + j] = (x[base + j] - bm).exp() / total;
+            unsafe {
+                *out.get_unchecked_mut(base + j) = (x[base + j] - bm).exp() / total;
+            }
             j += 256;
         }
     }
@@ -141,7 +143,7 @@ mod kernels {
         block = (256, 1, 1),
         requires = (x.len() >= out.len()),
     )]
-    pub fn layernorm_block(x: &[f32], cols: u32, out: &mut [f32]) {
+    pub fn layernorm_block(x: &[f32], cols: u32, mut out: DisjointSlice<f32>) {
         static mut SSUM: SharedArray<f32, 8> = SharedArray::UNINIT;
         static mut SVAR: SharedArray<f32, 8> = SharedArray::UNINIT;
 
@@ -196,7 +198,9 @@ mod kernels {
 
         j = tid;
         while j < c {
-            out[base + j] = (x[base + j] - mean) * inv;
+            unsafe {
+                *out.get_unchecked_mut(base + j) = (x[base + j] - mean) * inv;
+            }
             j += 256;
         }
     }
